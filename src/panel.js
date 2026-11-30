@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { loadState, freshState } from './state.js'
-import { loadConfig } from './config.js'
+import { loadConfig, saveConfig, CONFIG_PATH } from './config.js'
 import { buildInjection } from './inject.js'
 import { limitsOf, DEFAULT_LIMITS, dayKey } from './drift.js'
 
@@ -166,6 +166,21 @@ function mountRoutes(ws, engine, store, cfg) {
         await readBody(req)
         const n = store.clear()
         sendJson(res, 200, { ok: true, removed: typeof n === 'number' ? n : 0 })
+      } catch (e) {
+        sendJson(res, 500, { ok: false, error: (e && e.message) || String(e) })
+      }
+    },
+  })
+
+  ws.register({
+    kind: 'exact',
+    path: '/moodpulse/config',
+    handler: async (req, res) => {
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST only' })
+      try {
+        const patch = await readBody(req)
+        const next = saveConfig(patch)
+        sendJson(res, 200, { ok: true, config: next, path: CONFIG_PATH })
       } catch (e) {
         sendJson(res, 500, { ok: false, error: (e && e.message) || String(e) })
       }

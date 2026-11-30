@@ -48,6 +48,14 @@ window.__ModuleLoader__.load({
       '.mop-empty{font-size:12px;color:var(--dsw-alias-label-secondary);opacity:.8}',
       '.mop-btn{font-size:12px;padding:4px 12px;border-radius:7px;cursor:pointer;background:rgba(224,112,95,.14);color:#e0705f;border:1px solid rgba(224,112,95,.32)}',
       '.mop-btn:disabled{opacity:.5;cursor:default}',
+      '.mop-btn.primary{background:rgba(74,127,181,.18);color:#7aa9d8;border-color:rgba(74,127,181,.4)}',
+      '.mop-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}',
+      '.mop-field{display:flex;flex-direction:column;gap:4px}',
+      '.mop-field span{font-size:11.5px;color:var(--dsw-alias-label-secondary)}',
+      '.mop-input{width:100%;box-sizing:border-box;font-size:13px;padding:5px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.22));color:inherit;border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.12));font-variant-numeric:tabular-nums;outline:none}',
+      '.mop-input:focus{border-color:#4a7fb5}',
+      '.mop-fieldend{display:flex;align-items:center;gap:10px;padding-top:4px}',
+      '.mop-saved{font-size:12px;color:#63d7d0}',
       '.mop-err{font-size:12px;color:#e0705f}',
     ].join('\n')
 
@@ -77,10 +85,20 @@ window.__ModuleLoader__.load({
 
     const CLS_TONE = { warm: '#e08fa8', cold: '#8fa6b8', hot: '#e0705f', mid: '#7aa9d8' }
 
+    const FIELDS = [
+      ['driftQuietMin', '多久没人说话算安静', '分钟'],
+      ['driftCheckMin', '多久查一次该不该漂', '分钟'],
+      ['driftFreezeMin', '两次漂移至少隔', '分钟'],
+      ['driftDailyMax', '一天最多漂', '次'],
+    ]
+
     function MoodPanel() {
       const [data, setData] = React.useState(null)
       const [err, setErr] = React.useState('')
       const [busy, setBusy] = React.useState(false)
+      const [draft, setDraft] = React.useState(null)
+      const [saved, setSaved] = React.useState('')
+      const dirty = React.useRef(false)
 
       const load = React.useCallback(async () => {
         try {
@@ -97,6 +115,52 @@ window.__ModuleLoader__.load({
         const t = setInterval(load, 5000)
         return () => clearInterval(t)
       }, [load])
+
+      // 输入框里的值：没动过就跟着盘走，动过了就不许被下一拍冲掉
+      React.useEffect(() => {
+        if (!data || !data.config) return
+        if (dirty.current) return
+        const next = {}
+        for (const [k] of FIELDS) next[k] = String(data.config[k] == null ? '' : data.config[k])
+        setDraft(next)
+      }, [data])
+
+      const editField = (k, v) => {
+        dirty.current = true
+        setSaved('')
+        setDraft((d) => ({ ...(d || {}), [k]: v }))
+      }
+
+      const saveConfig = async () => {
+        if (!draft) return
+        setBusy(true)
+        setSaved('')
+        try {
+          const body = {}
+          for (const [k] of FIELDS) body[k] = Number(draft[k])
+          const r = await fetch('/moodpulse/config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          const j = await r.json()
+          if (j && j.ok) {
+            dirty.current = false
+            setSaved('存好了，下一拍就按新的算')
+            if (j.config) {
+              const next = {}
+              for (const [k] of FIELDS) next[k] = String(j.config[k] == null ? '' : j.config[k])
+              setDraft(next)
+            }
+            await load()
+          } else {
+            setErr((j && j.error) || '存不进去')
+          }
+        } catch (e) {
+          setErr((e && e.message) || String(e))
+        }
+        setBusy(false)
+      }
 
       const clearNudges = async () => {
         setBusy(true)
@@ -174,6 +238,30 @@ window.__ModuleLoader__.load({
               : h('div', { className: 'mop-blocked' },
                   (drift.blockedBy || []).map((r, i) => h('div', { key: i }, '· ' + r)),
                 ),
+          ),
+        ),
+
+        // 3b. 调数字
+        h('div', { className: 'mop-sec' },
+          h('div', { className: 'mop-sec-title' }, '调这几个数'),
+          h('div', { className: 'mop-card' },
+            h('div', { className: 'mop-fields' },
+              FIELDS.map((f) => h('div', { key: f[0], className: 'mop-field' },
+                h('span', null, f[1] + ' · ' + f[2]),
+                h('input', {
+                  className: 'mop-input',
+                  type: 'number',
+                  min: 0,
+                  step: 1,
+                  value: (draft && draft[f[0]] != null) ? draft[f[0]] : '',
+                  onChange: (e) => editField(f[0], e.target.value),
+                }),
+              )),
+            ),
+            h('div', { className: 'mop-fieldend' },
+              h('button', { className: 'mop-btn primary', disabled: busy || !draft, onClick: saveConfig }, busy ? '存中…' : '存下来'),
+              saved ? h('span', { className: 'mop-saved' }, saved) : null,
+            ),
           ),
         ),
 
