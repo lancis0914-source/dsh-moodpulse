@@ -1,0 +1,54 @@
+{
+  "_readme": "概率信号：先掷骰子，中了才换情绪。chance=触发概率；outcomes=命中后按权重抽情绪（'content' 表示不变）。cooldownMs=同一信号冷却。可改数值。",
+  "cooldownMs": 600000,
+  "rules": [
+    {
+      "id": "randomOpener",
+      "desc": "久别后的第一次开口，小概率完全随机（包括生气/失落）",
+      "when": { "minGapHours": 6 },
+      "chance": 0.12,
+      "random": true,
+      "reason": "隔了这么久，这次没来由地就是这心情"
+    },
+    {
+      "id": "mentionsOthers",
+      "desc": "提到别人/朋友/社交 → 吃醋",
+      "when": { "pattern": "别人|朋友|同学|同事|学长|学妹|室友|社交|聚会|一起玩" },
+      "chance": 0.55,
+      "outcomes": { "jealous": 1 },
+      "reason": "他说到别人"
+    },
+    {
+      "id": "shortReplies",
+      "desc": "连续 3 条短回复（≤4 字）→ 失落/无聊",
+      "when": { "shortStreak": 3, "maxLen": 4 },
+      "chance": 0.55,
+      "outcomes": { "letdown": 7, "bored": 3 },
+      "reason": "他连着几条都很短"
+    },
+    {
+      "id": "longGap",
+      "desc": "隔 ≥2 小时才回 → 失落/黏人/不变",
+      "when": { "minGapHours": 2 },
+      "chance": 0.6,
+      "outcomes": { "letdown": 5, "clingy": 3, "content": 2 },
+      "reason": "隔了 {gap} 小时才回"
+    },
+    {
+      "id": "watchRecent",
+      "desc": "她刚看完视频（由接入方判断）→ 兴奋/亲近/不变",
+      "when": { "flag": "watchedRecently" },
+      "chance": 0.7,
+      "outcomes": { "excited": 5, "affectionate": 3, "content": 2 },
+      "reason": "刚看完片回来"
+    },
+    {
+      "id": "noteRecent",
+      "desc": "她刚写过笔记/反思（由接入方判断）→ 得意/亲近/不变",
+      "when": { "flag": "wroteNoteRecently" },
+      "chance": 0.65,
+      "outcomes": { "proud": 4, "affectionate": 3, "content": 3 },
+      "reason": "刚写完成长层"
+    }
+  ]
+}
