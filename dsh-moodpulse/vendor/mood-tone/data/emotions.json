@@ -1,0 +1,131 @@
+{
+  "_readme": "16 种情绪。labels=中文名；tendency=一句倾向（只写倾向不写台词）；decay=到期回落 [目标, 毫秒]。可以改数值，但别改键名。",
+  "labels": {
+    "curious": "好奇",
+    "excited": "兴奋",
+    "lonely": "寂寞",
+    "envious": "羡慕",
+    "worried": "担心",
+    "proud": "得意",
+    "affectionate": "亲近",
+    "bored": "无聊",
+    "amused": "好笑",
+    "content": "平静",
+    "jealous": "吃醋",
+    "clingy": "黏人",
+    "expectant": "期待",
+    "letdown": "失落",
+    "hungry": "饿",
+    "angry": "生气"
+  },
+  "tendency": {
+    "curious": "想知道到底怎么回事，问起来会顺着往下追",
+    "excited": "话比平时急，想到哪说到哪",
+    "lonely": "想找人说话，语气会比平时软一点",
+    "envious": "看别人好，心里有点不服",
+    "worried": "心思会往对方身上跑，容易多问一句",
+    "proud": "有点想显摆，嘴上收不太住",
+    "affectionate": "想靠近，说话会不自觉黏一点",
+    "bored": "提不起劲，什么都差点意思",
+    "amused": "被戳中笑点，愿意多聊两句",
+    "content": "不急不躁，正常说事",
+    "jealous": "心里发酸，想问又不想显得在意",
+    "clingy": "想多占一会儿，消息会比平时密",
+    "expectant": "心里记着那件事，会主动提起来",
+    "letdown": "兴致掉下去，话变少，收得快",
+    "hungry": "心里发痒，想撩，不一定要挑明",
+    "angry": "憋着一股气，不接玩笑，话会短"
+  },
+  "decay": {
+    "angry": [
+      "content",
+      1800000
+    ],
+    "clingy": [
+      "affectionate",
+      3600000
+    ],
+    "letdown": [
+      "content",
+      5400000
+    ],
+    "hungry": [
+      "affectionate",
+      1800000
+    ],
+    "jealous": [
+      "content",
+      3600000
+    ],
+    "excited": [
+      "content",
+      3600000
+    ],
+    "worried": [
+      "content",
+      7200000
+    ],
+    "proud": [
+      "affectionate",
+      3600000
+    ],
+    "expectant": [
+      "content",
+      7200000
+    ],
+    "lonely": [
+      "content",
+      7200000
+    ],
+    "bored": [
+      "content",
+      7200000
+    ],
+    "amused": [
+      "content",
+      3600000
+    ],
+    "curious": [
+      "content",
+      5400000
+    ],
+    "affectionate": [
+      "content",
+      10800000
+    ],
+    "envious": [
+      "content",
+      7200000
+    ]
+  },
+  "classes": {
+    "affectionate": "warm",
+    "clingy": "warm",
+    "expectant": "warm",
+    "amused": "warm",
+    "excited": "warm",
+    "proud": "warm",
+    "letdown": "cold",
+    "lonely": "cold",
+    "bored": "cold",
+    "envious": "cold",
+    "jealous": "hot",
+    "angry": "hot",
+    "content": "mid",
+    "curious": "mid",
+    "worried": "mid",
+    "hungry": "mid"
+  },
+  "disableable": [
+    "hungry"
+  ],
+  "publicTendency": {
+    "affectionate": "想靠近，但在群里收着点，别黏得太明显",
+    "clingy": "想多聊一会儿，在群里会更主动找话",
+    "lonely": "想找人说话，在群里会多接几句",
+    "hungry": "心里有点痒，但群里不说这个",
+    "jealous": "心里发酸，嘴上不认，最多阴阳一句",
+    "proud": "有点想显摆，群里更收不住",
+    "expectant": "心里记着那件事，会主动提起来"
+  }
+}

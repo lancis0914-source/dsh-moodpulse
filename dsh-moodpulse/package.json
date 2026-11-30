@@ -1,0 +1,54 @@
+{
+  "name": "dsh-moodpulse",
+  "version": "0.1.0",
+  "description": "情绪+口吻注入，加一只自己会挂钟的鱼：每条消息算出此刻心情与这一轮的腔调拼进 system prompt；到点把一句处境投回会话。带设置页「心情」面板。替代表决：装载时需停掉 emotion-state 的注入（两套情绪系统会打架）。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "emotion",
+    "mood",
+    "tone",
+    "nudge",
+    "proactive"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "scripts": {
+    "test": "node test/selfcheck.mjs"
+  },
+  "files": [
+    "src",
+    "vendor",
+    "test",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-0 <0.3.0",
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ]
+    }
+  }
+}
