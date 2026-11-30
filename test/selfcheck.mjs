@@ -16,7 +16,7 @@ import { buildInjection } from '../src/inject.js'
 import { nudgeMessage, deliver } from '../src/delivery.js'
 import { NudgeStore } from '../src/nudge-store.js'
 import { nudgeTool } from '../src/tool.js'
-import { driftStep, pickEmotion, poolFor, dayKey } from '../src/drift.js'
+import { driftStep, pickEmotion, poolFor, dayKey, limitsOf, DEFAULT_LIMITS } from '../src/drift.js'
 
 const engine = createEngine()
 const cfg = { owner: '羽', injectMaxAgeMin: 360, nudgeRecallMin: 10 }
@@ -280,9 +280,24 @@ check('隔着两天也算新的一天，次数归零', () => {
   assert.equal(hit.count, 0)
 })
 
-check('八小时内聊过就不漂', () => {
-  const { mood, st } = driftBase({ mood: { lastUserAt: Date.now() - 3 * HOUR } })
+check('一小时内聊过就不漂（默认 driftQuietMin=60）', () => {
+  const { mood, st } = driftBase({ mood: { lastUserAt: Date.now() - 0.5 * HOUR } })
   assert.equal(driftStep(mood, st, Date.now(), () => 0.99), null)
+})
+
+check('配成五分钟，十分钟前聊过就漂得起来', () => {
+  const lim = limitsOf({ driftQuietMin: 5 })
+  const { mood, st } = driftBase({ mood: { lastUserAt: Date.now() - 10 * 60 * 1000 } })
+  const hit = driftStep(mood, st, Date.now(), () => 0.99, lim)
+  assert.ok(hit, '配置没吃到，五分钟后还被拦着')
+})
+
+check('配置项非法值退回默认，不会把漂移关死', () => {
+  assert.equal(limitsOf({}).quietMs, DEFAULT_LIMITS.quietMs)
+  assert.equal(limitsOf({ driftQuietMin: -5 }).quietMs, DEFAULT_LIMITS.quietMs)
+  assert.equal(limitsOf({ driftQuietMin: 'abc' }).quietMs, DEFAULT_LIMITS.quietMs)
+  assert.equal(limitsOf({ driftDailyMax: 0 }).dailyMax, 0)
+  assert.equal(limitsOf({ driftFreezeMin: 0 }).freezeMs, 0)
 })
 
 check('深夜 22–02 叠盖：15% 饿', () => {

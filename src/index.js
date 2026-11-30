@@ -20,7 +20,7 @@ import { loadConfig } from './config.js'
 import { buildInjection } from './inject.js'
 import { nudgeMessage, deliver } from './delivery.js'
 import { nudgeTool } from './tool.js'
-import { DRIFT_CHECK_MS, driftStep } from './drift.js'
+import { limitsOf, driftStep } from './drift.js'
 import { registerPanel } from './panel.js'
 
 export const name = 'dsh-moodpulse'
@@ -180,12 +180,13 @@ export async function apply(ctx) {
           diag('情绪自行回落：' + after.emotion)
         }
 
-        // ② 漂移：平静 → 凭空长出情绪（35 分钟查一次，条件全在 drift.js）
+        // ② 漂移：平静 → 凭空长出情绪（间隔/冻结/次数/静默全部走配置，现读）
+        const lim = limitsOf(loadConfig())
         const lastCheck = Number(st.lastDriftCheckAt) || 0
-        if (now - lastCheck >= DRIFT_CHECK_MS) {
+        if (now - lastCheck >= lim.checkMs) {
           st.lastDriftCheckAt = now
           dirty = true
-          const hit = driftStep(st.mood, st, now)
+          const hit = driftStep(st.mood, st, now, Math.random, lim)
           if (hit) {
             st.mood = { ...st.mood, emotion: hit.emotion, at: now, reason: '漂移', tones: [], toneAt: 0 }
             st.lastDriftAt = now

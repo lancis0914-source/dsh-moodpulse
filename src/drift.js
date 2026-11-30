@@ -18,10 +18,34 @@
 // 漂移只改情绪、清空口吻，不抽口吻——下次真开口时会按「首次进入该情绪」重抽。
 // ============================================================================
 
+// 这四个数只是默认值，真正生效的走 limitsOf(cfg)——配置文件里改完即刻生效。
 export const DRIFT_CHECK_MS = 35 * 60 * 1000
 export const DRIFT_FREEZE_MS = 2 * 3600 * 1000
 export const DRIFT_DAILY_MAX = 3
-export const DRIFT_QUIET_MS = 8 * 3600 * 1000
+export const DRIFT_QUIET_MS = 60 * 60 * 1000
+
+export const DEFAULT_LIMITS = Object.freeze({
+  checkMs: DRIFT_CHECK_MS,
+  freezeMs: DRIFT_FREEZE_MS,
+  dailyMax: DRIFT_DAILY_MAX,
+  quietMs: DRIFT_QUIET_MS,
+})
+
+/**
+ * 把配置（分钟 / 次数）翻成毫秒。缺项、非法值一律退回默认，不让手滑的负数把漂移关死。
+ */
+export function limitsOf(cfg) {
+  const num = (v, def, min) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n >= min ? n : def
+  }
+  return {
+    checkMs: num(cfg?.driftCheckMin, 35, 1) * 60000,
+    freezeMs: num(cfg?.driftFreezeMin, 120, 0) * 60000,
+    dailyMax: Math.floor(num(cfg?.driftDailyMax, 3, 0)),
+    quietMs: num(cfg?.driftQuietMin, 60, 0) * 60000,
+  }
+}
 
 // 池子按「距上次聊天多少小时」分档。权重不必加起来等于 100，抽的时候按总和归一。
 const POOLS = [
@@ -102,19 +126,23 @@ export function pickEmotion(gapHours, now = Date.now(), rand = Math.random) {
  * @param {object} st   moodpulse 的整份 state（读 lastDriftAt / driftDay / driftCount）
  * @returns {null|{emotion:string,gapHours:number,day:string,count:number}}
  */
-export function driftStep(mood, st, now = Date.now(), rand = Math.random) {
+export function driftStep(mood, st, now = Date.now(), rand = Math.random, limits = DEFAULT_LIMITS) {
   if (!mood || typeof mood !== 'object') return null
   if ((mood.emotion || 'content') !== 'content') return null // 只有平静才会凭空长出情绪
 
+  const freezeMs = Number.isFinite(limits?.freezeMs) ? limits.freezeMs : DRIFT_FREEZE_MS
+  const dailyMax = Number.isFinite(limits?.dailyMax) ? limits.dailyMax : DRIFT_DAILY_MAX
+  const quietMs = Number.isFinite(limits?.quietMs) ? limits.quietMs : DRIFT_QUIET_MS
+
   const lastDriftAt = Number(st?.lastDriftAt) || 0
-  if (now - lastDriftAt < DRIFT_FREEZE_MS) return null // 冻结两小时
+  if (now - lastDriftAt < freezeMs) return null // 冻结期内不漂
 
   const day = dayKey(now)
   const count = String(st?.driftDay || '') === day ? (Number(st?.driftCount) || 0) : 0
-  if (count >= DRIFT_DAILY_MAX) return null // 一天最多三次
+  if (count >= dailyMax) return null // 一天到顶
 
   const lastUserAt = Number(mood.lastUserAt) || 0
-  if (lastUserAt && now - lastUserAt < DRIFT_QUIET_MS) return null // 八小时内聊过就不漂
+  if (lastUserAt && now - lastUserAt < quietMs) return null // 刚聊过就不漂
 
   const gapHours = lastUserAt ? (now - lastUserAt) / 3600000 : 1e6
   return { emotion: pickEmotion(gapHours, now, rand), gapHours, day, count }

@@ -1,1 +1,5 @@
-[]
+# dsh-moodpulse bundle patch —— 把心情引擎挂进 profile 配置树。
+# id 固定；name 必须是包名（cordis 按 name import 包）。
+- insert:
+    - id: moodpulse
+      name: 'dsh-moodpulse'

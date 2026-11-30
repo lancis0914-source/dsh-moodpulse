@@ -9,7 +9,7 @@
 import { loadState, freshState } from './state.js'
 import { loadConfig } from './config.js'
 import { buildInjection } from './inject.js'
-import { DRIFT_CHECK_MS, DRIFT_FREEZE_MS, DRIFT_DAILY_MAX, DRIFT_QUIET_MS, dayKey } from './drift.js'
+import { limitsOf, DEFAULT_LIMITS, dayKey } from './drift.js'
 
 function sendJson(res, code, obj) {
   try {
@@ -35,7 +35,7 @@ async function readBody(req) {
 }
 
 /** 漂移条件逐条对照，给面板显示「为什么还没漂」。 */
-function driftView(engine, st, now) {
+function driftView(engine, st, now, lim = DEFAULT_LIMITS) {
   const mood = st && st.mood ? st.mood : engine.initialState()
   const lastUserAt = Number(mood.lastUserAt) || 0
   const gapHours = lastUserAt ? (now - lastUserAt) / 3600000 : 0
@@ -43,25 +43,27 @@ function driftView(engine, st, now) {
   const day = dayKey(now)
   const sameDay = String(st?.driftDay || '') === day
   const count = sameDay ? (Number(st?.driftCount) || 0) : 0
+  const mins = (ms) => Math.ceil(ms / 60000)
   const reasons = []
   if (mood.emotion !== 'content') reasons.push('现在不是平静（' + engine.labelOf(mood.emotion) + '），不漂')
-  if (lastDriftAt && now - lastDriftAt < DRIFT_FREEZE_MS) {
-    reasons.push('距上次漂移不到 2 小时（还差 ' + Math.ceil((DRIFT_FREEZE_MS - (now - lastDriftAt)) / 60000) + ' 分）')
+  if (lastDriftAt && now - lastDriftAt < lim.freezeMs) {
+    reasons.push('距上次漂移不到 ' + mins(lim.freezeMs) + ' 分钟（还差 ' + mins(lim.freezeMs - (now - lastDriftAt)) + ' 分）')
   }
-  if (count >= DRIFT_DAILY_MAX) reasons.push('今天已经漂了 ' + count + ' 次，到顶了')
-  const quietLeft = DRIFT_QUIET_MS - (lastUserAt ? now - lastUserAt : DRIFT_QUIET_MS)
-  if (lastUserAt && now - lastUserAt < DRIFT_QUIET_MS) {
-    reasons.push('距上次说话不到 8 小时（还差 ' + Math.ceil(quietLeft / 60000) + ' 分）')
+  if (count >= lim.dailyMax) reasons.push('今天已经漂了 ' + count + ' 次，到顶了')
+  if (lastUserAt && now - lastUserAt < lim.quietMs) {
+    reasons.push('距上次说话不到 ' + mins(lim.quietMs) + ' 分钟（还差 ' + mins(lim.quietMs - (now - lastUserAt)) + ' 分）')
   }
-  const nextCheckAt = (Number(st?.lastDriftCheckAt) || 0) + DRIFT_CHECK_MS
+  const nextCheckAt = (Number(st?.lastDriftCheckAt) || 0) + lim.checkMs
   return {
     day,
     count,
-    maxPerDay: DRIFT_DAILY_MAX,
+    maxPerDay: lim.dailyMax,
     lastDriftAt,
     lastCheckAt: Number(st?.lastDriftCheckAt) || 0,
     nextCheckAt,
-    checkEveryMs: DRIFT_CHECK_MS,
+    checkEveryMs: lim.checkMs,
+    freezeMs: lim.freezeMs,
+    quietMs: lim.quietMs,
     gapHours,
     blockedBy: reasons,
     canDriftNow: reasons.length === 0,
@@ -91,6 +93,7 @@ function mountRoutes(ws, engine, store, cfg) {
     handler: (_req, res) => {
       try {
         const now = Date.now()
+        const cfgLive = loadConfig() // 现读：改了配置文件，面板下一拍就反映出来
         const st = loadState() ?? freshState(engine.initialState())
         // 现算回落（只在内存里），界面数才跟注入一致
         let mood = st.mood
@@ -102,7 +105,7 @@ function mountRoutes(ws, engine, store, cfg) {
         const view = { ...st, mood }
         let injection = ''
         try {
-          injection = buildInjection(engine, view, cfg, now)
+          injection = buildInjection(engine, view, cfgLive, now)
         } catch { /* 注入预览失败不挡面板 */ }
 
         const catalog = []
@@ -121,8 +124,8 @@ function mountRoutes(ws, engine, store, cfg) {
         sendJson(res, 200, {
           ok: true,
           now,
-          version: cfg.version || '0.1.0',
-          config: cfg,
+          version: cfgLive.version || '0.1.0',
+          config: cfgLive,
           mood: {
             emotion: mood.emotion,
             label: engine.labelOf(mood.emotion),
@@ -133,7 +136,8 @@ function mountRoutes(ws, engine, store, cfg) {
             toneAt: Number(mood.toneAt) || 0,
             lastUserAt: Number(mood.lastUserAt) || 0,
           },
-          drift: driftView(engine, st, now),
+          drift: driftView(engine, st, now, limitsOf(cfgLive)),
+          driftLimits: limitsOf(cfgLive),
           nudges: store.list().map((it) => ({
             id: it.id,
             at: Number(it.at) || 0,
@@ -145,7 +149,7 @@ function mountRoutes(ws, engine, store, cfg) {
           recentTexts: Array.isArray(st.recentTexts) ? st.recentTexts : [],
           injection,
           catalog,
-          storeDir: cfg.storeDir || '',
+          storeDir: cfgLive.storeDir || '',
         })
       } catch (e) {
         sendJson(res, 500, { ok: false, error: (e && e.message) || String(e) })
