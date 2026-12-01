@@ -13,14 +13,15 @@
 // ============================================================================
 
 import fs from 'node:fs'
-import { createEngine } from '../vendor/mood-tone/src/index.mjs'
+import { createEngine, matchKeywords } from '../vendor/mood-tone/src/index.mjs'
 import { NudgeStore } from './nudge-store.js'
 import { STORE_DIR, loadState, saveState, freshState } from './state.js'
 import { loadConfig } from './config.js'
 import { buildInjection } from './inject.js'
 import { nudgeMessage, deliver } from './delivery.js'
 import { nudgeTool } from './tool.js'
-import { limitsOf, driftStep } from './drift.js'
+import { limitsOf, driftStep, dayKey } from './drift.js'
+import { bump, decay as intensityDecay } from './intensity.js'
 import { registerPanel } from './panel.js'
 
 export const name = 'dsh-moodpulse'
@@ -28,6 +29,11 @@ export const inject = ['agents', 'tools', 'systemPrompt', 'timer', 'webServer']
 
 const MOUNT_SCAN_MS = 5_000
 const SWEEP_MS = 60_000
+
+// 投递三关卡（没有半夜静音：他三四点睡，夜里正是他在的时候）
+const NUDGE_DAILY_MAX = 3              // 一天最多主动开口几口
+const NUDGE_SPACING_MS = 2 * 3600_000  // 两口之间至少隔 2 小时
+const NUDGE_EXPIRE_MS = 2 * 3600_000   // 到点超 2 小时没投就扔，治关机补发
 
 // 宿主注入的上下文不算用户说话（口径与 emotion-state 一致，本机在跑）
 const CONTEXT_SOURCES = new Set([
@@ -81,8 +87,22 @@ export async function apply(ctx) {
     const st = loadState() ?? freshState(engine.initialState())
     const now = Date.now()
     const gapHours = st.mood.lastUserAt ? (now - st.mood.lastUserAt) / 3600000 : 24
+    const prevAt = Number(st.mood.at) || 0
     const out = engine.tick(st.mood, { text, recentTexts: st.recentTexts, gapHours, now })
     st.mood = out.state
+    // 强度：只有这一下说话的分量，换情绪就清零，没换才往上推
+    try {
+      if (Number(st.mood.at) !== prevAt) {
+        st.mood.intensity = 0
+        st.mood.intensityAt = now
+      } else if (matchKeywords(text)) {
+        bump(st.mood, 25, now) // 关键字命中，同一轮只算一次
+      } else {
+        const rule = (engine.data.signals?.rules || [])
+          .find((r) => Number(st.mood.fired?.[r.id]) === now)
+        if (rule) bump(st.mood, Math.round((Number(rule.chance) || 0) * 60), now)
+      }
+    } catch { /* 强度算不了不影响情绪主流程 */ }
     st.recentTexts = [...st.recentTexts, text].slice(-6)
     st.lastTickAt = now
     saveState(st)
@@ -103,6 +123,16 @@ export async function apply(ctx) {
           const src = String(msg?.source?.kind ?? '')
           if (CONTEXT_SOURCES.has(src) || SELF_SOURCES.has(src)) return
           lastAgent = agent
+          // 真是他打的字：手上的钟全摘了。
+          // 已经投出去那条钟的 why，由 pushNudge 记进 pendingAfterReply；
+          // 这里剩下的全是还没响的钟，抄它们等于把没说出口的话当成说过的。
+          try {
+            const items = store.list()
+            if (items.length) {
+              store.clear()
+              diag(`他说话了，摘掉 ${items.length} 个钟`)
+            }
+          } catch { /* 摘钟失败不影响情绪 */ }
           const out = tickMood(text)
           diag(`tick：${out.label}${out.reason ? '（' + out.reason + '）' : ''} / 口吻 ${out.tones.join('+') || '无'}`)
         } catch { /* 失败即放行：这条消息不参与情绪，聊天照常 */ }
@@ -164,6 +194,27 @@ export async function apply(ctx) {
     }
   }
 
+  /** 投一条出去：成功记回执，失败条目已取走、不重试（README 记明的已知代价）。 */
+  async function pushNudge(item) {
+    const agent = (lastAgent && typeof lastAgent.followup === 'function')
+      ? lastAgent
+      : (ctx.agents?.list?.() ?? [])[0]
+    const text = nudgeMessage(item, Date.now())
+    const r = await deliver(agent, text)
+    if (r.ok) {
+      const st = loadState() ?? freshState(engine.initialState())
+      st.lastNudgeAt = Date.now()
+      st.lastNudgeText = text
+      // 投出去才算说过：他要是这时候插话，下一轮还能把这件事接回来
+      st.pendingAfterReply = String(item.why || '')
+      saveState(st)
+      diag('投递：' + text)
+    } else {
+      diag('投递失败：' + r.reason)
+    }
+    return r.ok
+  }
+
   /** 60 秒一拍：情绪回落 + 到点的钟投一条。 */
   async function sweep() {
     try {
@@ -171,6 +222,7 @@ export async function apply(ctx) {
       if (st && st.mood) {
         const now = Date.now()
         let dirty = false
+        let doorToPush = false // 漂到非平静 → 手上有钟就推门
 
         // ① 回落：有情绪 → 变淡
         const after = engine.decay(st.mood, now)
@@ -179,6 +231,11 @@ export async function apply(ctx) {
           dirty = true
           diag('情绪自行回落：' + after.emotion)
         }
+
+        // ①b 强度回落：时间只会让它掉
+        const intensityBefore = Number(st.mood.intensity) || 0
+        const intensityAfter = intensityDecay(st.mood, now)
+        if (intensityAfter !== intensityBefore) dirty = true
 
         // ② 漂移：平静 → 凭空长出情绪（间隔/冻结/次数/静默全部走配置，现读）
         const lim = limitsOf(loadConfig())
@@ -193,31 +250,41 @@ export async function apply(ctx) {
             st.driftDay = hit.day
             st.driftCount = hit.count + 1
             diag(`漂移：${engine.labelOf(hit.emotion)}（已隔 ${Math.round(hit.gapHours)}h，今天第 ${hit.count + 1} 次）`)
+            // 漂到平静不算推门；漂到别的，手上有钟就立刻投一条
+            if (hit.emotion !== 'content') doorToPush = true
           }
         }
 
         if (dirty) saveState(st)
+        if (doorToPush) {
+          const pushed = store.takeEarliest()
+          if (pushed.length) await pushNudge(pushed[0])
+        }
       }
     } catch { /* 回落/漂移失败这拍跳过 */ }
 
     try {
-      const due = store.takeDue(Date.now(), 1)
-      if (due.length) {
-        const item = due[0]
-        const agent = (lastAgent && typeof lastAgent.followup === 'function')
-          ? lastAgent
-          : (ctx.agents?.list?.() ?? [])[0]
-        const text = nudgeMessage(item, Date.now())
-        const r = await deliver(agent, text)
-        if (r.ok) {
-          const st = loadState() ?? freshState(engine.initialState())
-          st.lastNudgeAt = Date.now()
-          st.lastNudgeText = text
-          saveState(st)
-          diag('投递：' + text)
-        } else {
-          // 已知代价：条目已取走，不重试（README 记明）
-          diag('投递失败：' + r.reason)
+      const now = Date.now()
+      const st = loadState() ?? freshState(engine.initialState())
+      // 关卡①日限额：一天最多 3 口，超了就留着不投，第二天重新计数
+      const today = dayKey(now)
+      const count = String(st.nudgeDay) === today ? (Number(st.nudgeCount) || 0) : 0
+      // 关卡②最短间隔：跟上次开口比，不到 2 小时不投，条目留着等
+      const spaced = !st.lastNudgeAt || now - Number(st.lastNudgeAt) >= NUDGE_SPACING_MS
+      if (count < NUDGE_DAILY_MAX && spaced) {
+        const due = store.takeDue(now, 1)
+        if (due.length) {
+          const item = due[0]
+          // 关卡③过期丢弃：隔夜话不一起砸，那不是活人
+          if (Number(item.at) < now - NUDGE_EXPIRE_MS) {
+            diag('过期丢弃（到点超 2 小时）：' + String(item.why || '').slice(0, 40))
+          } else {
+            // 先记账再投：pushNudge 里会重读盘，不会把这笔冲掉
+            st.nudgeDay = today
+            st.nudgeCount = count + 1
+            saveState(st)
+            await pushNudge(item)
+          }
         }
       }
     } catch (e) {

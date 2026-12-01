@@ -136,6 +136,17 @@ export class NudgeStore {
     return taken || []
   }
 
+  /** 不管到没到点，取最早的一条（漂移推门用）。取走即删。 */
+  takeEarliest() {
+    const taken = this._mutate((data) => {
+      if (!data.items.length) return []
+      const earliest = data.items.reduce((a, b) => (a.at <= b.at ? a : b))
+      data.items = data.items.filter((it) => it !== earliest)
+      return [earliest]
+    })
+    return taken || []
+  }
+
   clear() {
     return this._mutate((data) => {
       const n = data.items.length

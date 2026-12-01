@@ -184,6 +184,8 @@ window.__ModuleLoader__.load({
       const now = data.now || Date.now()
       const tones = Array.isArray(mood.tones) ? mood.tones : []
       const catalog = data.catalog || []
+      const intensity = Math.max(0, Math.min(100, Number(mood.intensity) || 0))
+      const intensityColor = mood.level === '很明显' ? CLS_TONE.hot : mood.level === '有点' ? CLS_TONE.warm : CLS_TONE.mid
       const clsOf = (code) => {
         const f = catalog.find((x) => x.code === code)
         return f ? f.cls : ''
@@ -202,6 +204,15 @@ window.__ModuleLoader__.load({
             (mood.tendency ? '倾向 ' + mood.tendency + ' · ' : '') +
             (mood.at ? '变了 ' + fmtAgo(mood.at, now) : '还没变过') +
             (mood.reason ? ' · ' + mood.reason : '')),
+        ),
+
+        // 1b. 强度：这一下的分量
+        h('div', { className: 'mop-row', style: { paddingLeft: 2, marginTop: -10 } },
+          h('span', { className: 'mop-k' }, '强度'),
+          h('div', { className: 'mop-bar' },
+            h('i', { style: { width: intensity + '%', background: intensityColor } })),
+          h('span', { className: 'mop-v' },
+            intensity + (mood.level ? ' / ' + mood.level : '')),
         ),
 
         // 2. 口吻

@@ -10,6 +10,7 @@ import { loadState, freshState } from './state.js'
 import { loadConfig, saveConfig, CONFIG_PATH } from './config.js'
 import { buildInjection } from './inject.js'
 import { limitsOf, DEFAULT_LIMITS, dayKey } from './drift.js'
+import { levelOf } from './intensity.js'
 
 function sendJson(res, code, obj) {
   try {
@@ -135,6 +136,8 @@ function mountRoutes(ws, engine, store, cfg) {
             tones: Array.isArray(mood.tones) ? mood.tones : [],
             toneAt: Number(mood.toneAt) || 0,
             lastUserAt: Number(mood.lastUserAt) || 0,
+            intensity: Number(mood.intensity) || 0,
+            level: levelOf(Number(mood.intensity)),
           },
           drift: driftView(engine, st, now, limitsOf(cfgLive)),
           driftLimits: limitsOf(cfgLive),

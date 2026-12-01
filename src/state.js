@@ -18,7 +18,7 @@ const RECENT_MAX = 6
 export function freshState(mood) {
   return {
     version: 1,
-    mood: mood ?? null,
+    mood: mood ? { ...mood, intensity: 0, intensityAt: 0 } : null,
     recentTexts: [],
     lastTickAt: 0,
     lastNudgeAt: 0,
@@ -28,6 +28,11 @@ export function freshState(mood) {
     lastDriftAt: 0,
     driftDay: '',
     driftCount: 0,
+    // 投递关卡：今天开口几口（nudgeDay 是日期键，隔天重新数）
+    nudgeDay: '',
+    nudgeCount: 0,
+    // 他一说话钟就被摘掉，最后一条 why 抄在这儿，下一轮好接话尾
+    pendingAfterReply: '',
   }
 }
 
@@ -36,6 +41,9 @@ export function loadState() {
   try {
     const j = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))
     if (j && typeof j === 'object' && j.mood && typeof j.mood === 'object') {
+      // 强度字段老状态文件里没有，读到的不是数字就当 0，不让程序崩
+      if (!Number.isFinite(j.mood.intensity)) j.mood.intensity = 0
+      if (!Number.isFinite(j.mood.intensityAt)) j.mood.intensityAt = 0
       return {
         version: 1,
         mood: j.mood,
@@ -47,6 +55,9 @@ export function loadState() {
         lastDriftAt: Number(j.lastDriftAt) || 0,
         driftDay: String(j.driftDay || ''),
         driftCount: Number(j.driftCount) || 0,
+        nudgeDay: String(j.nudgeDay || ''),
+        nudgeCount: Number(j.nudgeCount) || 0,
+        pendingAfterReply: String(j.pendingAfterReply || ''),
       }
     }
   } catch { /* 首次或损坏 */ }
